@@ -1,9 +1,11 @@
 plugins {
     id("com.android.application")
     id("kotlin-android")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+
+    // 🔹 Flutter Gradle Plugin (MUST be after Android/Kotlin)
     id("dev.flutter.flutter-gradle-plugin")
-    // 🔥 Firebase Google Services plugin
+
+    // 🔥 Firebase Google Services Plugin
     id("com.google.gms.google-services")
 }
 
@@ -25,12 +27,15 @@ android {
         applicationId = "com.example.dsaa"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
+
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
     buildTypes {
         release {
+            // ⚠️ Debug signing only for development
+            // For production, use proper keystore
             signingConfig = signingConfigs.getByName("debug")
         }
     }

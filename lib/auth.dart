@@ -1,7 +1,7 @@
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'home.dart';
 
 class AuthPage extends StatefulWidget {
   const AuthPage({super.key});
@@ -11,8 +11,10 @@ class AuthPage extends StatefulWidget {
 }
 
 class _AuthPageState extends State<AuthPage> {
+  final name = TextEditingController();
   final email = TextEditingController();
   final password = TextEditingController();
+
   bool isLogin = true;
   bool loading = false;
 
@@ -25,138 +27,167 @@ class _AuthPageState extends State<AuthPage> {
           password: password.text.trim(),
         );
       } else {
+        final cred =
         await FirebaseAuth.instance.createUserWithEmailAndPassword(
           email: email.text.trim(),
           password: password.text.trim(),
         );
-      }
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const HomePage()),
+        if (name.text.trim().isNotEmpty) {
+          await cred.user!.updateDisplayName(name.text.trim());
+        }
+      }
+    } on FirebaseAuthException catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message ?? "Auth error")),
       );
-    } catch (e) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
     setState(() => loading = false);
   }
 
   Future<void> googleLogin() async {
     try {
-      final user = await GoogleSignIn().signIn();
-      if (user == null) return;
+      final googleUser = await GoogleSignIn().signIn();
+      if (googleUser == null) return;
 
-      final auth = await user.authentication;
+      final googleAuth = await googleUser.authentication;
+
       final credential = GoogleAuthProvider.credential(
-        accessToken: auth.accessToken,
-        idToken: auth.idToken,
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
       );
 
       await FirebaseAuth.instance.signInWithCredential(credential);
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const HomePage()),
-      );
     } catch (_) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text("Google sign-in failed")));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Google sign-in failed")),
+      );
     }
+  }
+
+  void forgotPassword() async {
+    if (email.text.trim().isEmpty) return;
+
+    await FirebaseAuth.instance
+        .sendPasswordResetEmail(email: email.text.trim());
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("Password reset email sent")),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xff6a11cb), Color(0xff2575fc)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Image.asset("assets/bg.jpg", fit: BoxFit.cover),
           ),
-        ),
-        child: Center(
-          child: SingleChildScrollView(
-            child: Card(
-              elevation: 10,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-              margin: const EdgeInsets.symmetric(horizontal: 24),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text("DSAA Planner",
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 8),
-                    Text(
-                      isLogin ? "Welcome back 👋" : "Create account ✨",
-                      style: TextStyle(color: Colors.grey.shade600),
-                    ),
-                    const SizedBox(height: 24),
-
-                    TextField(
-                      controller: email,
-                      decoration: const InputDecoration(
-                        labelText: "Email",
-                        prefixIcon: Icon(Icons.email),
-                        border: OutlineInputBorder(),
+          Positioned.fill(
+            child: Container(color: Colors.black.withOpacity(0.35)),
+          ),
+          Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(24),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: Container(
+                  width: 380,
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.15),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        isLogin ? "Login" : "Register",
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.white,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    TextField(
-                      controller: password,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: "Password",
-                        prefixIcon: Icon(Icons.lock),
-                        border: OutlineInputBorder(),
+                      const SizedBox(height: 24),
+                      if (!isLogin)
+                        _field(name, "Full Name", Icons.person),
+                      if (!isLogin) const SizedBox(height: 16),
+                      _field(email, "Email", Icons.email),
+                      const SizedBox(height: 16),
+                      _field(password, "Password", Icons.lock,
+                          obscure: true),
+                      if (isLogin)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: forgotPassword,
+                            child: const Text(
+                              "Forgot password?",
+                              style: TextStyle(color: Colors.white),
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: ElevatedButton(
+                          onPressed: loading ? null : submit,
+                          child: loading
+                              ? const CircularProgressIndicator(
+                              color: Colors.white)
+                              : Text(isLogin ? "Login" : "Create Account"),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 24),
-
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: ElevatedButton(
-                        onPressed: loading ? null : submit,
-                        child: loading
-                            ? const CircularProgressIndicator()
-                            : Text(isLogin ? "Login" : "Register"),
+                      TextButton(
+                        onPressed: () =>
+                            setState(() => isLogin = !isLogin),
+                        child: Text(
+                          isLogin
+                              ? "Don’t have an account? Register"
+                              : "Already have an account? Login",
+                          style:
+                          const TextStyle(color: Colors.white),
+                        ),
                       ),
-                    ),
-
-                    TextButton(
-                      onPressed: () => setState(() => isLogin = !isLogin),
-                      child: Text(isLogin
-                          ? "Create new account"
-                          : "Already have an account?"),
-                    ),
-
-                    const Divider(height: 32),
-
-                    SizedBox(
-                      width: double.infinity,
-                      height: 48,
-                      child: OutlinedButton.icon(
-                        onPressed: googleLogin,
-                        icon: const Icon(Icons.login),
-                        label: const Text("Continue with Google"),
+                      const Divider(color: Colors.white30),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.login,
+                              color: Colors.white),
+                          label: const Text(
+                            "Continue with Google",
+                            style:
+                            TextStyle(color: Colors.white),
+                          ),
+                          onPressed: googleLogin,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
+        ],
+      ),
+    );
+  }
+
+  Widget _field(TextEditingController c, String l, IconData i,
+      {bool obscure = false}) {
+    return TextField(
+      controller: c,
+      obscureText: obscure,
+      style: const TextStyle(color: Colors.white),
+      decoration: InputDecoration(
+        labelText: l,
+        labelStyle: const TextStyle(color: Colors.white70),
+        prefixIcon: Icon(i, color: Colors.white),
       ),
     );
   }

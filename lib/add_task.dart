@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class AddTaskPage extends StatefulWidget {
-  final DocumentSnapshot? doc;
-  const AddTaskPage({super.key, this.doc});
+  final DocumentReference fieldRef;
+  final DocumentSnapshot? taskDoc;
+
+  const AddTaskPage({
+    super.key,
+    required this.fieldRef,
+    this.taskDoc,
+  });
 
   @override
   State<AddTaskPage> createState() => _AddTaskPageState();
@@ -13,32 +20,59 @@ class AddTaskPage extends StatefulWidget {
 class _AddTaskPageState extends State<AddTaskPage> {
   final subject = TextEditingController();
   final topic = TextEditingController();
-  final dayName = TextEditingController();
+  final day = TextEditingController();
+  final link = TextEditingController();
+
   DateTime date = DateTime.now();
+
+  static const bgColor = Color(0xFF4A148C);
 
   @override
   void initState() {
     super.initState();
-    if (widget.doc != null) {
-      subject.text = widget.doc!['subject'];
-      topic.text = widget.doc!['topic'];
-      dayName.text = widget.doc!['day'];
-      date = (widget.doc!['date'] as Timestamp).toDate();
+
+    if (widget.taskDoc != null) {
+      subject.text = widget.taskDoc!['subject'] ?? '';
+      topic.text = widget.taskDoc!['topic'] ?? '';
+      day.text = widget.taskDoc!['day'] ?? '';
+      link.text = widget.taskDoc!['link'] ?? '';
+      date = (widget.taskDoc!['date'] as Timestamp).toDate();
     }
   }
 
-  void saveTask() {
+  Future<void> saveTask() async {
+    if (subject.text.trim().isEmpty ||
+        topic.text.trim().isEmpty ||
+        day.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please fill all required fields")),
+      );
+      return;
+    }
+
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+
     final data = {
       'subject': subject.text.trim(),
       'topic': topic.text.trim(),
-      'day': dayName.text.trim(),
-      'date': date,
+      'day': day.text.trim(),
+      'link': link.text.trim(),
+      'date': Timestamp.fromDate(date),
+
+      // 🔥 REQUIRED FOR RULES
+      'createdBy': widget.taskDoc == null
+          ? uid
+          : widget.taskDoc!['createdBy'],
+
+      if (widget.taskDoc == null)
+        'createdAt': Timestamp.now(),
     };
 
-    final ref = FirebaseFirestore.instance.collection('tasks');
-    widget.doc == null
-        ? ref.add(data)
-        : widget.doc!.reference.update(data);
+    if (widget.taskDoc == null) {
+      await widget.fieldRef.collection('tasks').add(data);
+    } else {
+      await widget.taskDoc!.reference.update(data);
+    }
 
     Navigator.pop(context);
   }
@@ -46,113 +80,127 @@ class _AddTaskPageState extends State<AddTaskPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: bgColor,
       appBar: AppBar(
-        title: Text(widget.doc == null ? "Add Task" : "Edit Task"),
+        backgroundColor: bgColor,
+        elevation: 0,
+        title: Text(widget.taskDoc == null ? "Add Task" : "Edit Task"),
       ),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth > 600;
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: _loginStyleCard(
+            child: Padding(
+              padding: const EdgeInsets.all(22),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _field(subject, "Subject", Icons.book),
+                  const SizedBox(height: 14),
 
-          return Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: isWide ? 500 : double.infinity,
-                ),
-                child: Card(
-                  elevation: 8,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                  _field(topic, "Topic", Icons.topic),
+                  const SizedBox(height: 14),
+
+                  _field(
+                    day,
+                    "Day (Sunday, Monday...)",
+                    Icons.calendar_today,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // 🔹 Subject
-                        TextField(
-                          controller: subject,
-                          decoration: const InputDecoration(
-                            labelText: "Subject",
-                            prefixIcon: Icon(Icons.book),
-                            border: OutlineInputBorder(),
+                  const SizedBox(height: 14),
+
+                  _field(
+                    link,
+                    "Reference Link (Drive / URL)",
+                    Icons.link,
+                  ),
+                  const SizedBox(height: 16),
+
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        firstDate: DateTime(2023),
+                        lastDate: DateTime(2035),
+                        initialDate: date,
+                      );
+                      if (picked != null) {
+                        setState(() => date = picked);
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.grey.shade400),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.date_range),
+                          const SizedBox(width: 12),
+                          Text(
+                            DateFormat.yMMMd().format(date),
+                            style: const TextStyle(fontSize: 16),
                           ),
-                        ),
-                        const SizedBox(height: 16),
-
-                        TextField(
-                          controller: topic,
-                          decoration: const InputDecoration(
-                            labelText: "Topic",
-                            prefixIcon: Icon(Icons.topic),
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-
-
-                        TextField(
-                          controller: dayName,
-                          decoration: const InputDecoration(
-                            labelText: "Day (Sunday, Monday...)",
-                            prefixIcon: Icon(Icons.calendar_view_day),
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-
-
-                        InkWell(
-                          onTap: () async {
-                            final d = await showDatePicker(
-                              context: context,
-                              firstDate: DateTime(2023),
-                              lastDate: DateTime(2035),
-                              initialDate: date,
-                            );
-                            if (d != null) setState(() => date = d);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 14, horizontal: 12),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: Colors.grey.shade400),
-                            ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.calendar_today),
-                                const SizedBox(width: 12),
-                                Text(
-                                  DateFormat.yMMMd().format(date),
-                                  style: const TextStyle(fontSize: 16),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 24),
-
-
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: ElevatedButton.icon(
-                            icon: const Icon(Icons.save),
-                            label: const Text("Save Task"),
-                            onPressed: saveTask,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
+
+                  const SizedBox(height: 24),
+
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: ElevatedButton.icon(
+                      icon: const Icon(Icons.save),
+                      label: const Text("Save Task"),
+                      onPressed: saveTask,
+                      style: ElevatedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-          );
-        },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _loginStyleCard({required Widget child}) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [
+          BoxShadow(
+            color: Colors.black26,
+            blurRadius: 14,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+
+  Widget _field(
+      TextEditingController controller,
+      String label,
+      IconData icon,
+      ) {
+    return TextField(
+      controller: controller,
+      decoration: InputDecoration(
+        labelText: label,
+        prefixIcon: Icon(icon),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
       ),
     );
   }
